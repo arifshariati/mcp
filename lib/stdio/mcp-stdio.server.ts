@@ -24,6 +24,9 @@ export interface McpStdioListenOptions {
  *
  * The connection's opening exchange picks its protocol era (see the `stdio.legacy` option). stdout carries the
  * protocol, so the application must not write anything else there.
+ *
+ * With several servers in the application, pick one by the dynamic module that its `McpModule.forRoot()` or
+ * `forRootAsync()` returned: `app.select(AdminMcp).get(McpStdioServer, { strict: true })`.
  */
 @Injectable()
 export class McpStdioServer implements OnApplicationShutdown {

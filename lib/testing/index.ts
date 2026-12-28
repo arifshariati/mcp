@@ -10,9 +10,10 @@
  * await client.close();
  * ```
  */
-import type { INestApplicationContext } from '@nestjs/common';
+import type { DynamicModule, INestApplicationContext } from '@nestjs/common';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { McpHttpService } from '../http/mcp-http.service.js';
+import { MCP_HTTP_ENDPOINT } from '../mcp.constants.js';
 
 export interface ConnectMcpClientOptions {
   /**
@@ -20,6 +21,11 @@ export interface ConnectMcpClientOptions {
    * handshake (the newest 2025 revision).
    */
   era?: 'modern' | 'legacy';
+  /**
+   * The server to connect to, when the application has several: the dynamic module that its `McpModule.forRoot()` or
+   * `forRootAsync()` returned.
+   */
+  server?: DynamicModule;
   /** An access token, sent as `Authorization: Bearer <token>` (with the module's `auth` option). */
   token?: string;
   /** Headers sent with every request. */
@@ -37,10 +43,18 @@ export interface ConnectMcpClientOptions {
  */
 export async function connectMcpClient(
   app: INestApplicationContext,
-  { era = 'modern', token, headers = {}, clientInfo = { name: 'nestjs-mcp-testing', version: '0.0.0' } }: ConnectMcpClientOptions = {},
+  { era = 'modern', server, token, headers = {}, clientInfo = { name: 'nestjs-mcp-testing', version: '0.0.0' } }: ConnectMcpClientOptions = {},
 ): Promise<Client> {
   await app.init();
-  const http = app.get(McpHttpService, { strict: false });
+  const http = server
+    ? app.select(server).get(McpHttpService, { strict: true })
+    : app.get(McpHttpService, { strict: false });
+  if (!server && app.get(MCP_HTTP_ENDPOINT, { strict: false, each: true }).length > 1) {
+    throw new Error(
+      'connectMcpClient(): the application has several MCP servers. Pass the one to connect to as `server`: the ' +
+        'dynamic module that its McpModule.forRoot() or forRootAsync() returned.',
+    );
+  }
 
   const transport = new StreamableHTTPClientTransport(new URL('http://localhost/mcp'), {
     fetch: (input, init) => {

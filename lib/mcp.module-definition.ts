@@ -39,7 +39,10 @@ export const { ConfigurableModuleClass, OPTIONS_TYPE, ASYNC_OPTIONS_TYPE } = new
         global: isGlobal,
         imports: [...(definition.imports ?? []), ...(imports ?? [])],
         controllers: served === null ? [] : [createMcpController(served, endpointVersion, decorators ?? [])],
-        providers: [...(definition.providers ?? []), { provide: MCP_HTTP_ENDPOINT, useValue: { path: served } }],
+        providers: [
+          ...(definition.providers ?? []),
+          { provide: MCP_HTTP_ENDPOINT, useValue: { path: served, version: endpointVersion } },
+        ],
       };
     },
   )

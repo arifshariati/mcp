@@ -11,7 +11,7 @@ export const MCP_PARAMS_METADATA = '__routeArguments__';
 /** The `ExecutionContext` type of MCP calls: `context.getType() === 'mcp'`. */
 export const MCP_CONTEXT_TYPE = 'mcp';
 
-/** The HTTP endpoint the module serves (`{ path }`, `path` being `null` when it serves none). Internal. */
+/** The HTTP endpoint the module serves (`{ path, version }`, `path` being `null` when it serves none). Internal. */
 export const MCP_HTTP_ENDPOINT = Symbol('MCP_HTTP_ENDPOINT');
 
 /** The token verifier `forRoot()` was given as a class, instantiated by Nest. Internal. */

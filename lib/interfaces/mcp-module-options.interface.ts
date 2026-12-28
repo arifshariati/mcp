@@ -96,7 +96,7 @@ export interface McpModuleOptions {
   instructions?: string | ((serving: McpServing) => string | undefined | Promise<string | undefined>);
   /**
    * The modules whose providers are searched for tools, resources and prompts. Default: every module of the
-   * application.
+   * application. With several servers, one without `include` also serves the primitives meant for the others.
    */
   include?: Function[];
   /**

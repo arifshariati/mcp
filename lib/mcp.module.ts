@@ -18,7 +18,8 @@ import { McpStdioServer } from './stdio/mcp-stdio.server.js';
  * `McpModule.forRoot({ name, version, ... })`, or `forRootAsync({ imports, inject, useFactory })`: an MCP server made
  * of the `@Tool()`, `@Resource()`, `@ResourceTemplate()` and `@Prompt()` methods of the application's providers,
  * served over Streamable HTTP at `path` (default `/mcp`) and, from a standalone application context, over stdio
- * (`McpStdioServer`).
+ * (`McpStdioServer`). For several servers in one application, import it once for each, with its own `path` and
+ * `include`.
  */
 @Module({
   imports: [DiscoveryModule],

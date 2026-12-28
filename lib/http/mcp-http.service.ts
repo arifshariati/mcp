@@ -1,15 +1,17 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { isDeepStrictEqual } from 'node:util';
 import {
   Inject,
   Injectable,
   Logger,
   Optional,
   type BeforeApplicationShutdown,
+  type ControllerOptions,
   type OnApplicationShutdown,
   type OnModuleInit,
 } from '@nestjs/common';
-import { HttpAdapterHost } from '@nestjs/core';
+import { DiscoveryService, HttpAdapterHost } from '@nestjs/core';
 import {
   createMcpHandler,
   DEFAULT_MAX_REQUEST_BODY_SIZE,
@@ -25,6 +27,11 @@ import type { McpTokenVerifier } from '../interfaces/mcp-token-verifier.interfac
 import { MCP_HTTP_ENDPOINT, MCP_MODULE_OPTIONS, MCP_TOKEN_VERIFIER } from '../mcp.constants.js';
 import { McpServerFactory } from '../services/mcp-server.factory.js';
 import { RequestBodyTooLargeError, toWebRequest, writeWebResponse } from './node-http.util.js';
+
+interface McpHttpEndpoint {
+  path: string | null;
+  version?: ControllerOptions['version'];
+}
 
 /** The HTTP request behind the SDK's request, for the server instance built for it. */
 interface PlatformRequestStore {
@@ -57,8 +64,9 @@ export class McpHttpService implements OnModuleInit, BeforeApplicationShutdown, 
   constructor(
     factory: McpServerFactory,
     @Inject(MCP_MODULE_OPTIONS) private readonly options: McpModuleOptions,
-    @Inject(MCP_HTTP_ENDPOINT) private readonly endpoint: { path: string | null },
+    @Inject(MCP_HTTP_ENDPOINT) private readonly endpoint: McpHttpEndpoint,
     private readonly adapterHost: HttpAdapterHost,
+    private readonly discovery: DiscoveryService,
     @Optional() @Inject(MCP_TOKEN_VERIFIER) verifier?: McpTokenVerifier | null,
   ) {
     const http = options.http ?? {};
@@ -108,14 +116,22 @@ export class McpHttpService implements OnModuleInit, BeforeApplicationShutdown, 
     this.subscriptions = createHandler();
   }
 
-  /** Serves the protected resource metadata, at the origin's root (no global prefix), when `auth` is configured. */
+  /**
+   * Warns of a path that another server of the application has too, and serves the protected resource metadata, at the
+   * origin's root (no global prefix), when `auth` is configured.
+   */
   onModuleInit() {
     const adapter = this.adapterHost?.httpAdapter;
-    if (!this.auth || !adapter || this.endpoint.path === null) {
+    if (!adapter || this.endpoint.path === null) {
+      return;
+    }
+    const servers = this.findServers();
+    this.warnOfSharedPath(servers);
+    if (!this.auth) {
       return;
     }
     const metadata = this.auth.metadata;
-    for (const path of this.auth.metadataPaths) {
+    for (const path of this.ownMetadataPaths(this.auth, servers)) {
       adapter.get(path, (_request: unknown, response: unknown) => {
         adapter.setHeader(response, 'Access-Control-Allow-Origin', '*');
         adapter.setHeader(response, 'Cache-Control', 'public, max-age=3600');
@@ -207,6 +223,48 @@ export class McpHttpService implements OnModuleInit, BeforeApplicationShutdown, 
     });
   }
 
+  /** The application's MCP servers with an HTTP endpoint, this one included, in import order. */
+  private findServers(): McpHttpService[] {
+    return this.discovery
+      .getProviders()
+      .map(({ instance }) => instance)
+      .filter((instance) => instance instanceof McpHttpService && instance.endpoint?.path); // a stub has no endpoint
+  }
+
+  /**
+   * Nest has registered the routes by now. Fastify refuses a second server at one path, but Express and the Node adapter
+   * leave it unserved without a word.
+   */
+  private warnOfSharedPath(servers: McpHttpService[]) {
+    const first = servers.find(({ endpoint }) => isSameRoute(endpoint, this.endpoint));
+    if (first && first !== this) {
+      this.logger.warn(
+        `The MCP servers "${first.options.name}" and "${this.options.name}" have the same \`path\`, ` +
+          `"${this.endpoint.path}". Requests that match both only reach the first, so give each its own \`path\`.`,
+      );
+    }
+  }
+
+  /**
+   * The locations of the metadata that are this server's to serve: the path-aware one of its `resource` and, when it is
+   * the first server with `auth` and the root is not the location of another's `resource`, the root one. A location
+   * that several servers have in common is served by the first of them.
+   */
+  private ownMetadataPaths({ metadata, metadataPaths }: McpAuthGate, servers: McpHttpService[]): string[] {
+    const withAuth = servers.filter(({ auth }) => auth);
+    const [location] = metadataPaths;
+    return metadataPaths.filter((path) => {
+      const owner = withAuth.find(({ auth }) => auth?.metadataPaths[0] === path) ?? withAuth[0];
+      if (path === location && !isDeepStrictEqual(owner.auth?.metadata, metadata)) {
+        this.logger.warn(
+          `The MCP servers "${owner.options.name}" and "${this.options.name}" have different OAuth metadata for ${path}, ` +
+            'where only that of the first is served. Give each an `auth.resource` with a path of its own.',
+        );
+      }
+      return owner === this;
+    });
+  }
+
   private unwrap(platformRequest: unknown, platformResponse: unknown) {
     if (this.adapterHost.httpAdapter?.getType() === 'fastify') {
       const request = platformRequest as { raw: IncomingMessage; body?: unknown };
@@ -233,6 +291,13 @@ export class McpHttpService implements OnModuleInit, BeforeApplicationShutdown, 
 
 /** Headers that describe the body Fastify would have sent, not the one the endpoint writes. */
 const FRAMING_HEADERS = new Set(['content-length', 'content-encoding', 'transfer-encoding', 'connection']);
+
+/** Whether two endpoints have the same path (`mcp` and `/mcp/` are one) and a version in common. */
+function isSameRoute(a: McpHttpEndpoint, b: McpHttpEndpoint): boolean {
+  const trim = (path: string | null) => path?.replace(/^\/+|\/+$/g, '');
+  const versions: unknown[] = [b.version].flat();
+  return trim(a.path) === trim(b.path) && [a.version].flat().some((version) => versions.includes(version));
+}
 
 function hostnames(value: unknown, option: string): string[] | undefined {
   if (value === undefined) {
