@@ -19,7 +19,7 @@ import {
   type ArgumentsHost,
 } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR, Reflector } from '@nestjs/core';
-import { ProtocolError } from '@modelcontextprotocol/server';
+import { MissingRequiredClientCapabilityError, ProtocolError } from '@modelcontextprotocol/server';
 import { map, type Observable } from 'rxjs';
 import * as z from 'zod';
 import {
@@ -196,6 +196,11 @@ export class GuardedTools {
   @UseFilters(QuotaFilter)
   quota() {
     throw new QuotaExceededError('Daily quota exceeded');
+  }
+
+  @Tool({ description: 'Needs a client that can ask the user' })
+  confirm() {
+    throw new MissingRequiredClientCapabilityError({ requiredCapabilities: { elicitation: {} } }, 'Needs elicitation');
   }
 
   @ResourceTemplate({ uriTemplate: 'store://{key}' })

@@ -7,6 +7,7 @@ import { ProtocolError, type Client } from '@modelcontextprotocol/client';
 import { CallLog, EnhancersAppModule } from './fixtures/enhancers/enhancers.module.js';
 import { adapters, createApp, urlOf } from './support/adapters.js';
 import { connect, eras, text } from './support/clients.js';
+import { messageOf, modernRequest } from './support/raw.js';
 
 describe.each(adapters.map((adapter) => adapter.name))('enhancers on %s', (adapter) => {
   let app: INestApplication;
@@ -32,6 +33,13 @@ describe.each(adapters.map((adapter) => adapter.name))('enhancers on %s', (adapt
     expect(response.status).toBe(200);
     expect(response.headers.get('x-request-id')).toBe('req-1');
     expect(await response.text()).toContain('"name":"ping"');
+  });
+
+  it('answers 400 to a tool call that needs a capability the client did not declare', async () => {
+    const response = await modernRequest(url, 'tools/call', { name: 'confirm', arguments: {} });
+    expect(response.status).toBe(400);
+    const { error } = await messageOf(response);
+    expect(error).toMatchObject({ code: -32021, data: { requiredCapabilities: { elicitation: {} } } });
   });
 
   describe.each(eras)('%s client', (era) => {
@@ -109,6 +117,16 @@ describe.each(adapters.map((adapter) => adapter.name))('enhancers on %s', (adapt
     it('runs custom parameter decorators (createParamDecorator) next to the input and the context', async () => {
       expect(text(await admin.callTool({ name: 'greet', arguments: { greeting: 'Hello' } }))).toBe('Hello, admin');
       expect(text(await client.callTool({ name: 'greet', arguments: { greeting: 'Hi' } }))).toBe('Hi, guest');
+    });
+
+    it('answers a missing client capability with a JSON-RPC error, on the revision that defines it', async () => {
+      const answer = await client.callTool({ name: 'confirm', arguments: {} }).catch((e: unknown) => e);
+      if (era === 'modern') {
+        expect(answer).toBeInstanceOf(ProtocolError);
+        expect(answer).toMatchObject({ code: -32021, data: { requiredCapabilities: { elicitation: {} } } });
+      } else {
+        expect(answer).toMatchObject({ isError: true, content: [{ type: 'text', text: 'Needs elicitation' }] });
+      }
     });
 
     it('answers an HttpException thrown by the handler with its message', async () => {

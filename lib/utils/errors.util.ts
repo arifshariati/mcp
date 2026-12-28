@@ -25,9 +25,16 @@ export function httpExceptionMessage(exception: HttpException): string {
   return typeof message === 'string' ? message : exception.message;
 }
 
-/** The URL elicitation error is the one error a tool propagates as a JSON-RPC error, as the spec requires. */
-function isUrlElicitationRequired(error: unknown): boolean {
-  return error instanceof ProtocolError && error.code === ProtocolErrorCode.UrlElicitationRequired;
+/**
+ * The two errors a tool propagates as JSON-RPC errors, as the spec requires: the user has to visit a URL, or the
+ * client did not declare a capability. The SDK keeps the latter a tool error on 2025 revisions, which do not define it.
+ */
+function isPropagated(error: unknown): boolean {
+  return (
+    error instanceof ProtocolError &&
+    (error.code === ProtocolErrorCode.UrlElicitationRequired ||
+      error.code === ProtocolErrorCode.MissingRequiredClientCapability)
+  );
 }
 
 /**
@@ -35,7 +42,7 @@ function isUrlElicitationRequired(error: unknown): boolean {
  * message, `Internal server error` for anything else (Nest's exception handler has logged it).
  */
 export function toolErrorResult(error: unknown): CallToolResult {
-  if (isUrlElicitationRequired(error)) {
+  if (isPropagated(error)) {
     throw error;
   }
   const text =
