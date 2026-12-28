@@ -19,8 +19,21 @@ function hasOnlyKeys(value: object, keys: Set<string>): boolean {
 }
 
 /**
- * What a tool method returned, as a `CallToolResult`: a `CallToolResult` or an `inputRequired()` result as is; a
- * string as a text block; nothing as no content; any other value as its JSON text, and that JSON also as
+ * Whether the value is a task handle, as `tasks.create()` of the SDK's Tasks extension returns it. The SDK sends it as
+ * it is, with an empty `content`. A DTO can have a `resultType` of its own, so this also looks for the `taskId` and
+ * `ttlMs` that every handle has.
+ */
+function isTaskHandle(value: unknown): value is CallToolResult {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  const { resultType, taskId, ttlMs } = value as Record<string, unknown>;
+  return resultType === 'task' && typeof taskId === 'string' && (ttlMs === null || typeof ttlMs === 'number');
+}
+
+/**
+ * What a tool method returned, as a `CallToolResult`: a `CallToolResult`, an `inputRequired()` result or a task handle
+ * as is; a string as a text block; nothing as no content; any other value as its JSON text, and that JSON also as
  * `structuredContent` when the tool has an output schema.
  *
  * With an output schema, the SDK refuses a result that has neither `structuredContent` nor `isError: true`, so a
@@ -28,7 +41,7 @@ function hasOnlyKeys(value: object, keys: Set<string>): boolean {
  * So is an empty `content` beside keys a result does not have (`{ name: 'inbox', content: [] }`).
  */
 export function toCallToolResult(value: unknown, structured: boolean): CallToolResult | InputRequiredResult {
-  if (isInputRequiredResult(value)) {
+  if (isInputRequiredResult(value) || isTaskHandle(value)) {
     return value;
   }
   if (

@@ -5,8 +5,9 @@ import { definePrimitive } from './define-primitive.util.js';
  * Exposes the method as an MCP tool. It is called as `(input, context)`: `input` is the arguments, validated against
  * `inputSchema`, and `context` the `McpContext`. Guards, interceptors, pipes and exception filters run around it.
  *
- * It may return a `CallToolResult`, the SDK's `inputRequired()` result, a string (a text result), or any other value:
- * with an `outputSchema` it becomes the `structuredContent` (and a JSON text block), without one a JSON text block.
+ * It may return a `CallToolResult`, the SDK's `inputRequired()` result, the task handle of the SDK's Tasks extension
+ * (`tasks.create(context.server)`), a string (a text result), or any other value: with an `outputSchema` it becomes the
+ * `structuredContent` (and a JSON text block), without one a JSON text block.
  * With an `outputSchema`, a returned `CallToolResult` needs `structuredContent` or `isError: true`; a value without
  * either is the tool's data, even when it has a `content` array.
  *

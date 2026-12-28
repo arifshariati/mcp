@@ -14,6 +14,23 @@ describe('toCallToolResult', () => {
   ])('keeps an empty result as it is: %j', (value) => {
     expect(toCallToolResult(value, false)).toBe(value);
   });
+
+  it.each([false, true])('keeps a task handle as it is, with an output schema: %s', (structured) => {
+    const handle = {
+      resultType: 'task',
+      taskId: 'task-1',
+      status: 'working',
+      createdAt: '2026-12-28T12:00:00.000Z',
+      lastUpdatedAt: '2026-12-28T12:00:00.000Z',
+      ttlMs: null,
+    };
+    expect(toCallToolResult(handle, structured)).toBe(handle);
+  });
+
+  it('reads a value that shares some keys with a task handle as the data it is', () => {
+    const value = { resultType: 'task', taskId: 'T-1', title: 'Water the plants' };
+    expect(toCallToolResult(value, false)).toEqual({ content: [{ type: 'text', text: JSON.stringify(value) }] });
+  });
 });
 
 describe('toReadResourceResult', () => {
